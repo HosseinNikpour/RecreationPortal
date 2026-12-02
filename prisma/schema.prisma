@@ -1,0 +1,640 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// -----------------------------------------------------------------------------
+// Identity & authentication
+// -----------------------------------------------------------------------------
+
+model User {
+  id              String   @id @default(cuid())
+  username        String   @unique
+  email           String?  @unique
+  mobile          String?  @unique
+  fullName        String   @default("")
+  firstName       String   @default("") // Legacy field retained for existing installations
+  lastName        String   @default("") // Legacy field retained for existing installations
+  passwordHash    String
+  statusId        String?
+  isSystemAdmin   Boolean  @default(false)
+  lastLoginAt     DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  deletedAt       DateTime?
+
+  status          LookupItem? @relation("UserStatus", fields: [statusId], references: [id])
+  memberships     OrganizationMember[]
+  sessions        UserSession[]
+  passwordResets  PasswordResetToken[]
+  createdOrgs     Organization[] @relation("OrganizationCreatedBy")
+  auditLogs       AuditLog[]
+  createdDailySales DailySale[] @relation("DailySaleCreatedBy")
+  updatedDailySales DailySale[] @relation("DailySaleUpdatedBy")
+  createdInvoices Invoice[] @relation("InvoiceCreatedBy")
+  createdPayments Payment[] @relation("PaymentCreatedBy")
+  closedCashRegisters CashRegister[] @relation("CashRegisterClosedBy")
+
+  @@index([statusId])
+  @@index([deletedAt])
+}
+
+model UserSession {
+  id          String   @id @default(cuid())
+  userId      String
+  tokenHash   String   @unique
+  expiresAt   DateTime
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+  lastSeenAt  DateTime?
+  revokedAt   DateTime?
+
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id          String   @id @default(cuid())
+  userId      String
+  tokenHash   String   @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime @default(now())
+
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+
+model AuthRateLimit {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  attempts    Int      @default(0)
+  windowStart DateTime @default(now())
+  lockedUntil DateTime?
+  updatedAt   DateTime @updatedAt
+
+  @@index([lockedUntil])
+  @@index([windowStart])
+}
+
+// -----------------------------------------------------------------------------
+// Tenant / organization model
+// Each branch is an independent Organization. No branch grouping is used.
+// -----------------------------------------------------------------------------
+
+model Organization {
+  id              String   @id @default(cuid())
+  name            String
+  tradeName       String?
+  code            String   @unique
+  description     String?
+  statusId        String?
+  logoUrl         String?
+  primaryColor    String?
+  secondaryColor  String?
+  phone           String?
+  email           String?
+  address         String?
+  province        String?
+  city            String?
+  timezone        String   @default("Asia/Tehran")
+  locale          String   @default("fa-IR")
+  calendarType    String   @default("JALALI")
+  currencyCode    String   @default("IRR")
+  createdById     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  deletedAt       DateTime?
+
+  status          LookupItem? @relation("OrganizationStatus", fields: [statusId], references: [id])
+  createdBy       User? @relation("OrganizationCreatedBy", fields: [createdById], references: [id])
+  members         OrganizationMember[]
+  roles           Role[]
+  moduleAccess    OrganizationModule[]
+  settings        OrganizationSetting[]
+  auditLogs       AuditLog[]
+  salesItems      SalesItem[]
+  salesReportCategories SalesReportCategory[]
+  dailySales      DailySale[]
+  invoices        Invoice[]
+  cashRegisters   CashRegister[]
+  excelImportProfile ExcelImportProfile?
+
+  @@index([statusId])
+  @@index([deletedAt])
+}
+
+model OrganizationMember {
+  id              String   @id @default(cuid())
+  organizationId  String
+  userId          String
+  statusId        String?
+  joinedAt        DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user            User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status          LookupItem? @relation("MembershipStatus", fields: [statusId], references: [id])
+  userRoles       UserRole[]
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@index([organizationId, statusId])
+}
+
+// -----------------------------------------------------------------------------
+// Database-driven modules, resources, actions and permissions.
+// Permission identifiers are records, never enums or hard-coded permission lists.
+// -----------------------------------------------------------------------------
+
+model Module {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  name        String
+  description String?
+  icon        String?
+  sortOrder   Int      @default(0)
+  isCore      Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  resources   ModuleResource[]
+  organizations OrganizationModule[]
+}
+
+model OrganizationModule {
+  id              String   @id @default(cuid())
+  organizationId  String
+  moduleId        String
+  isEnabled       Boolean  @default(true)
+  enabledAt       DateTime @default(now())
+  disabledAt      DateTime?
+  settings        Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  module          Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, moduleId])
+  @@index([organizationId, isEnabled])
+}
+
+model ModuleResource {
+  id          String   @id @default(cuid())
+  moduleId    String
+  key         String
+  name        String
+  description String?
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+
+  module      Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  permissions Permission[]
+
+  @@unique([moduleId, key])
+  @@index([moduleId, isActive])
+}
+
+model Action {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  permissions Permission[]
+}
+
+model Permission {
+  id              String   @id @default(cuid())
+  resourceId      String
+  actionId        String
+  key             String   @unique
+  name            String
+  description     String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  resource        ModuleResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  action          Action @relation(fields: [actionId], references: [id])
+  rolePermissions RolePermission[]
+
+  @@unique([resourceId, actionId])
+  @@index([resourceId, isActive])
+}
+
+model Role {
+  id              String   @id @default(cuid())
+  organizationId  String
+  key             String
+  name            String
+  description     String?
+  isSystem        Boolean  @default(false)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rolePermissions RolePermission[]
+  userRoles       UserRole[]
+  dataScopes      RoleDataScope[]
+
+  // Roles are always organization-scoped. Platform administrators use User.isSystemAdmin.
+  @@unique([organizationId, key])
+  @@index([organizationId, isActive])
+}
+
+model RolePermission {
+  id            String @id @default(cuid())
+  roleId        String
+  permissionId  String
+  createdAt     DateTime @default(now())
+
+  role          Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission    Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([permissionId])
+}
+
+model UserRole {
+  id            String @id @default(cuid())
+  memberId      String
+  roleId        String
+  createdAt     DateTime @default(now())
+
+  member        OrganizationMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  role          Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, roleId])
+  @@index([roleId])
+}
+
+// Data scope is modeled as records rather than enums.
+// Enforcement logic will be implemented in the authorization service.
+model DataScopeType {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  roleDataScopes RoleDataScope[]
+}
+
+model RoleDataScope {
+  id              String @id @default(cuid())
+  roleId          String
+  dataScopeTypeId String
+  configuration   Json?
+  createdAt       DateTime @default(now())
+
+  role            Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  dataScopeType   DataScopeType @relation(fields: [dataScopeTypeId], references: [id])
+
+  @@unique([roleId, dataScopeTypeId])
+  @@index([dataScopeTypeId])
+}
+
+// -----------------------------------------------------------------------------
+// Lookups / reference data
+// -----------------------------------------------------------------------------
+
+model LookupGroup {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  name        String
+  description String?
+  isSystem    Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  items       LookupItem[]
+}
+
+model LookupItem {
+  id          String   @id @default(cuid())
+  groupId     String
+  parentId    String?
+  key         String
+  value       String
+  description String?
+  sortOrder   Int      @default(0)
+  isDefault   Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  group       LookupGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  parent      LookupItem? @relation("LookupTree", fields: [parentId], references: [id])
+  children    LookupItem[] @relation("LookupTree")
+  users       User[] @relation("UserStatus")
+  organizations Organization[] @relation("OrganizationStatus")
+  memberships OrganizationMember[] @relation("MembershipStatus")
+
+  @@unique([groupId, key])
+  @@index([groupId, isActive, sortOrder])
+  @@index([parentId])
+}
+
+
+// -----------------------------------------------------------------------------
+// Daily sales and organization-specific sales catalog
+// Amounts are stored as BigInt (integer Rials) to avoid floating point errors.
+// -----------------------------------------------------------------------------
+
+model SalesItem {
+  id              String   @id @default(cuid())
+  organizationId  String
+  code            String
+  name            String
+  reportCategoryId String?
+  defaultPrice    BigInt   @default(0)
+  description     String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  reportCategory  SalesReportCategory? @relation(fields: [reportCategoryId], references: [id], onDelete: SetNull)
+  saleDetails     DailySaleDetail[]
+  invoiceDetails  InvoiceDetail[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, isActive])
+  @@index([reportCategoryId])
+}
+
+model SalesReportCategory {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  sortOrder      Int      @default(0)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  items          SalesItem[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId, isActive, sortOrder])
+}
+
+model DailySale {
+  id                      String   @id @default(cuid())
+  organizationId          String
+  saleDate                DateTime @db.Date
+  totalRows               Int      @default(0)
+  totalQuantity           BigInt   @default(0)
+  grossAmount             BigInt   @default(0)
+  detailDiscountAmount    BigInt   @default(0)
+  dailyDiscountAmount     BigInt   @default(0)
+  totalDiscountAmount     BigInt   @default(0)
+  finalAmount             BigInt   @default(0)
+  status                  String   @default("DRAFT")
+  notes                   String?
+  createdById             String
+  updatedById             String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  organization            Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy               User @relation("DailySaleCreatedBy", fields: [createdById], references: [id])
+  updatedBy               User? @relation("DailySaleUpdatedBy", fields: [updatedById], references: [id])
+  details                 DailySaleDetail[]
+
+  @@unique([organizationId, saleDate])
+  @@index([organizationId, saleDate])
+  @@index([createdById, createdAt])
+}
+
+model DailySaleDetail {
+  id                  String   @id @default(cuid())
+  dailySaleId         String
+  salesItemId         String?
+  // Immutable historical snapshot: later catalog edits do not rewrite old receipts.
+  itemCodeSnapshot    String
+  itemNameSnapshot    String
+  unitPrice           BigInt
+  quantity            BigInt
+  grossAmount         BigInt
+  discountAmount      BigInt   @default(0)
+  netAmount           BigInt
+  sortOrder           Int      @default(0)
+  createdAt           DateTime @default(now())
+
+  dailySale           DailySale @relation(fields: [dailySaleId], references: [id], onDelete: Cascade)
+  salesItem           SalesItem? @relation(fields: [salesItemId], references: [id], onDelete: SetNull)
+
+  @@index([dailySaleId, sortOrder])
+  @@index([salesItemId])
+}
+
+// -----------------------------------------------------------------------------
+// POS: shared customer directory, organization-scoped invoices and daily cash.
+// Amounts are integer Rials (BigInt). Historical line snapshots are immutable.
+// -----------------------------------------------------------------------------
+
+model Customer {
+  id          String   @id @default(cuid())
+  mobile      String   @unique
+  fullName    String
+  notes       String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  invoices    Invoice[]
+
+  @@index([fullName])
+  @@index([createdAt])
+}
+
+model Invoice {
+  id              String   @id @default(cuid())
+  invoiceNo       String   @unique
+  organizationId  String
+  customerId      String
+  invoiceDate     DateTime @db.Date
+  status          String   @default("UNPAID")
+  grossAmount     BigInt   @default(0)
+  discountAmount  BigInt   @default(0)
+  finalAmount     BigInt   @default(0)
+  notes           String?
+  createdById     String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer        Customer @relation(fields: [customerId], references: [id])
+  createdBy       User @relation("InvoiceCreatedBy", fields: [createdById], references: [id])
+  details         InvoiceDetail[]
+  payments        Payment[]
+
+  @@index([organizationId, invoiceDate, createdAt])
+  @@index([customerId, invoiceDate])
+  @@index([createdById, createdAt])
+}
+
+model InvoiceDetail {
+  id                  String   @id @default(cuid())
+  invoiceId           String
+  salesItemId         String?
+  itemCodeSnapshot    String
+  itemNameSnapshot    String
+  reportCategorySnapshot String?
+  unitPrice           BigInt
+  quantity            BigInt
+  grossAmount         BigInt
+  discountAmount      BigInt   @default(0)
+  netAmount           BigInt
+  sortOrder           Int      @default(0)
+  createdAt           DateTime @default(now())
+
+  invoice             Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  salesItem           SalesItem? @relation(fields: [salesItemId], references: [id], onDelete: SetNull)
+
+  @@index([invoiceId, sortOrder])
+  @@index([salesItemId])
+}
+
+model Payment {
+  id              String   @id @default(cuid())
+  invoiceId       String
+  cashRegisterId  String
+  createdById     String
+  method          String
+  amount          BigInt
+  reference       String?
+  notes           String?
+  paidAt          DateTime @default(now())
+  createdAt       DateTime @default(now())
+
+  invoice         Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  cashRegister    CashRegister @relation(fields: [cashRegisterId], references: [id])
+  createdBy       User @relation("PaymentCreatedBy", fields: [createdById], references: [id])
+
+  @@index([invoiceId, paidAt])
+  @@index([cashRegisterId, method])
+}
+
+model CashRegister {
+  id              String   @id @default(cuid())
+  organizationId  String
+  cashDate        DateTime @db.Date
+  status          String   @default("OPEN")
+  openingCash     BigInt   @default(0)
+  expectedCash    BigInt   @default(0)
+  actualCash      BigInt?
+  cashDifference  BigInt?
+  notes           String?
+  openedAt        DateTime @default(now())
+  closedAt        DateTime?
+  closedById      String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  closedBy        User? @relation("CashRegisterClosedBy", fields: [closedById], references: [id])
+  payments        Payment[]
+
+  @@unique([organizationId, cashDate])
+  @@index([organizationId, status])
+}
+
+model ExcelImportProfile {
+  id                  String   @id @default(cuid())
+  organizationId      String   @unique
+  name                String   @default("قالب فروش")
+  sheetName           String?
+  headerRow           Int      @default(1)
+  codeColumn          String   @default("کد کالا")
+  nameColumn          String   @default("نام کالا")
+  unitPriceColumn     String   @default("مبلغ")
+  quantityColumn      String   @default("تعداد")
+  discountColumn      String?
+  hasHeader           Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+}
+
+// Organization-specific key/value settings. Keep core searchable fields on Organization.
+model OrganizationSetting {
+  id              String   @id @default(cuid())
+  organizationId  String
+  key             String
+  value           Json
+  description     String?
+  updatedById     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, key])
+  @@index([organizationId])
+}
+
+model HolidayDate {
+  id          String   @id @default(cuid())
+  date        DateTime @unique @db.Date
+  title       String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([date])
+}
+
+model SystemSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       Json
+  description String?
+  updatedAt   DateTime @updatedAt
+}
+
+// -----------------------------------------------------------------------------
+// Audit log foundation: table included now; writer and UI are deferred.
+// Changes is JSON to support before/after snapshots of changed fields.
+// -----------------------------------------------------------------------------
+
+model AuditLog {
+  id              String   @id @default(cuid())
+  organizationId  String?
+  userId          String?
+  moduleKey       String?
+  entityName      String
+  recordId        String?
+  actionKey       String
+  changes         Json?
+  metadata        Json?
+  ipAddress       String?
+  userAgent       String?
+  createdAt       DateTime @default(now())
+
+  organization    Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  user            User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([userId, createdAt])
+  @@index([entityName, recordId])
+}
+
+// Subscription tables intentionally deferred.
+// The SaaS subscription concept is documented in docs/DECISIONS.md,
+// but no subscription workflow or billing is implemented in this milestone.

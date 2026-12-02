@@ -1,0 +1,2 @@
+import { AuthForm } from "@/components/auth/auth-form";
+export default function ForgotPasswordPage() { return <main className="auth-page" dir="rtl"><section className="auth-card"><div className="auth-brand"><span>R</span><div><strong>Recreation Portal</strong><small>بازیابی دسترسی</small></div></div><div className="auth-title"><h1>فراموشی رمز عبور</h1><p>نام کاربری یا ایمیل حساب خود را وارد کنید. در صورت وجود حساب فعال، راهنمای بازیابی ارسال می‌شود.</p></div><AuthForm mode="forgot" /></section></main>; }

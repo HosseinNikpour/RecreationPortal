@@ -1,0 +1,2 @@
+import { AuthForm } from "@/components/auth/auth-form";
+export default function ResetPasswordPage() { return <main className="auth-page" dir="rtl"><section className="auth-card"><div className="auth-brand"><span>R</span><div><strong>Recreation Portal</strong><small>بازیابی دسترسی</small></div></div><div className="auth-title"><h1>تعیین رمز عبور جدید</h1><p>رمز جدید باید حداقل ۸ کاراکتر داشته باشد.</p></div><AuthForm mode="reset" /></section></main>; }
