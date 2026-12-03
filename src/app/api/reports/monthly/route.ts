@@ -5,28 +5,6 @@ import { requireSalesOrganization } from "@/lib/sales/access";
 const MONTHS = ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"];
 const DEFAULT_HOLIDAY_DAYS = [4, 5]; // Thursday and Friday are always holidays
 type JalaliParts = { year: number; month: number; day: number };
-
-type MonthlyDetail = {
-  id: string;
-  salesItemId: string | null;
-  itemCodeSnapshot: string;
-  itemNameSnapshot: string;
-  quantity: bigint;
-  netAmount: bigint;
-  reportCategorySnapshot?: string | null;
-  salesItem?: {
-    id: string;
-    reportCategory: { id: string; name: string } | null;
-  } | null;
-};
-
-type MonthlySale = {
-  id: string;
-  saleDate: Date;
-  finalAmount: bigint;
-  totalQuantity: bigint;
-  details: MonthlyDetail[];
-};
 function getJalaliParts(date: Date): JalaliParts {
   const parts = new Intl.DateTimeFormat("en-US-u-ca-persian", {
     year: "numeric", month: "numeric", day: "numeric", timeZone: "UTC",
@@ -145,7 +123,7 @@ export async function GET(request: Request) {
     const catalogByCode = new Map(catalogItems.map((item) => [item.code, item]));
 
     const buildMonth = (range: { start: Date; end: Date }) => {
-      const rows = (combinedSales as MonthlySale[]).filter((sale) => sale.saleDate >= range.start && sale.saleDate < range.end);
+      const rows = combinedSales.filter((sale) => sale.saleDate >= range.start && sale.saleDate < range.end);
       let net = 0n;
       let quantity = 0n;
       const daily = new Map<string, { date: string; day: number; weekday: number; net: bigint; quantity: bigint }>();
@@ -161,7 +139,7 @@ export async function GET(request: Request) {
         quantity += sale.totalQuantity;
 
         const allocatedNets = allocateNetAmounts(sale.details, sale.finalAmount);
-        sale.details.forEach((detail, detailIndex) => {
+       sale.details.forEach((detail: any, detailIndex: number) => {
           const catalogItem = detail.salesItem || catalogByCode.get(detail.itemCodeSnapshot);
           const categoryKey = detail.reportCategorySnapshot ? `SNAPSHOT:${detail.reportCategorySnapshot}` : (catalogItem?.reportCategory?.id || "OTHER");
           const categoryName = detail.reportCategorySnapshot || catalogItem?.reportCategory?.name || "سایر اقلام";
