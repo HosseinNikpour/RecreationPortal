@@ -31,6 +31,20 @@ function getJalaliMonthRange(year: number, month: number) {
 const dateKey = (date: Date) => date.toISOString().slice(0, 10);
 const asString = (value: bigint) => value.toString();
 
+type MonthlyInvoiceDetail = {
+  id: string;
+  salesItemId: string | null;
+  itemCodeSnapshot: string;
+  itemNameSnapshot: string;
+  reportCategorySnapshot?: string | null;
+  quantity: bigint;
+  netAmount: bigint;
+  salesItem: {
+    id: string;
+    reportCategory: { id: string; name: string } | null;
+  } | null;
+};
+
 // Allocate the day's final net amount proportionally across its detail rows.
 // This makes item/category net totals reconcile exactly to the saved daily net.
 function allocateNetAmounts(details: { netAmount: bigint }[], dailyNet: bigint): bigint[] {
@@ -102,7 +116,7 @@ export async function GET(request: Request) {
       const group = invoiceSales.get(key) || { id: `INVOICE-DAY-${key}`, saleDate: invoice.invoiceDate, finalAmount: 0n, totalQuantity: 0n, details: [] as any[] };
       group.finalAmount += invoice.finalAmount;
       const invoiceAllocatedNets = allocateNetAmounts(invoice.details, invoice.finalAmount);
-      invoice.details.forEach((detail, detailIndex) => {
+      invoice.details.forEach((detail: MonthlyInvoiceDetail, detailIndex: number) => {
         group.totalQuantity += detail.quantity;
         group.details.push({
           id: detail.id, salesItemId: detail.salesItemId, itemCodeSnapshot: detail.itemCodeSnapshot,
@@ -139,7 +153,7 @@ export async function GET(request: Request) {
         quantity += sale.totalQuantity;
 
         const allocatedNets = allocateNetAmounts(sale.details, sale.finalAmount);
-        sale.details.forEach((detail, detailIndex) => {
+        sale.details.forEach((detail: MonthlyInvoiceDetail, detailIndex: number) => {
           const catalogItem = detail.salesItem || catalogByCode.get(detail.itemCodeSnapshot);
           const categoryKey = detail.reportCategorySnapshot ? `SNAPSHOT:${detail.reportCategorySnapshot}` : (catalogItem?.reportCategory?.id || "OTHER");
           const categoryName = detail.reportCategorySnapshot || catalogItem?.reportCategory?.name || "سایر اقلام";
